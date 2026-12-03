@@ -1,0 +1,122 @@
+import os
+import io
+import json
+import random
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
+import config
+
+SCOPES = [
+    "https://googleapis.com",
+    "https://googleapis.com"
+]
+
+def get_services():
+    creds = service_account.Credentials.from_service_account_info(
+        config.GOOGLE_CREDS_DICT, scopes=SCOPES
+    )
+    drive_service = build("drive", "v3", credentials=creds)
+    sheets_service = build("sheets", "v4", credentials=creds)
+    return drive_service, sheets_service
+
+def get_subfolder_id(drive_service, folder_name, parent_id=None):
+    parent = parent_id or config.DRIVE_FOLDER_ID
+    query = f"name='{folder_name}' and '{parent}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false"
+    res = drive_service.files().list(q=query, fields="files(id, name)").execute()
+    files = res.get("files", [])
+    if files:
+        return files[0]["id"]
+    # Buat folder otomatis jika belum ada
+    meta = {
+        "name": folder_name,
+        "mimeType": "application/vnd.google-apps.folder",
+        "parents": [parent]
+    }
+    folder = drive_service.files().create(body=meta, fields="id").execute()
+    return folder["id"]
+
+def ambil_ide_harian(jumlah=5):
+    _, sheets = get_services()
+    res = sheets.spreadsheets().values().get(
+        spreadsheetId=config.SHEET_ID, range="Antrean_Ide!A2:C500"
+    ).execute()
+    rows = res.get("values", [])
+    ide_terpilih = []
+
+    for idx, row in enumerate(rows, start=2):
+        ide = row[0].strip() if len(row) > 0 else ""
+        status = row[1].strip().upper() if len(row) > 1 else ""
+        if ide and status == "BELUM":
+            ide_terpilih.append({"row_num": idx, "ide": ide})
+            if len(ide_terpilih) >= jumlah:
+                break
+    return ide_terpilih
+
+def update_status_ide(row_num, status_baru, tanggal_str=""):
+    _, sheets = get_services()
+    body = {"values": [[status_baru, tanggal_str]]}
+    sheets.spreadsheets().values().update(
+        spreadsheetId=config.SHEET_ID,
+        range=f"Antrean_Ide!B{row_num}:C{row_num}",
+        valueInputOption="RAW",
+        body=body
+    ).execute()
+
+def upload_file(local_path, folder_name, parent_id=None, custom_name=None):
+    drive, _ = get_services()
+    target_folder_id = get_subfolder_id(drive, folder_name, parent_id)
+    file_name = custom_name or os.path.basename(local_path)
+
+    # Hapus file lama dengan nama sama jika ada (untuk overwrite bersih)
+    q = f"name='{file_name}' and '{target_folder_id}' in parents and trashed=false"
+    existing = drive.files().list(q=q, fields="files(id)").execute().get("files", [])
+    for f in existing:
+        drive.files().delete(fileId=f["id"]).execute()
+
+    meta = {"name": file_name, "parents": [target_folder_id]}
+    media = MediaFileUpload(local_path, resumable=True)
+    uploaded = drive.files().create(body=meta, media_body=media, fields="id, webViewLink").execute()
+    return uploaded
+
+def download_file_by_name(file_name, folder_name, dest_path, parent_id=None):
+    drive, _ = get_services()
+    target_folder_id = get_subfolder_id(drive, folder_name, parent_id)
+    q = f"name='{file_name}' and '{target_folder_id}' in parents and trashed=false"
+    files = drive.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+    if not files:
+        return False
+
+    request = drive.files().get_media(fileId=files[0]["id"])
+    os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+    with io.FileIO(dest_path, "wb") as fh:
+        downloader = MediaIoBaseDownload(fh, request)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk()
+    return True
+
+def pilih_referensi_acak(dest_dir):
+    drive, _ = get_services()
+    ref_folder_id = get_subfolder_id(drive, "koleksi_referensi")
+    q = f"'{ref_folder_id}' in parents and trashed=false"
+    files = drive.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+    if not files:
+        return None
+    terpilih = random.choice(files)
+    dest_path = os.path.join(dest_dir, terpilih["name"])
+    download_file_by_name(terpilih["name"], "koleksi_referensi", dest_path)
+    return dest_path
+
+def simpan_state(state_dict):
+    tmp_path = "/tmp/state_harian.json"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(state_dict, f, indent=2)
+    upload_file(tmp_path, "cookies_backup", custom_name="state_harian.json")
+
+def baca_state():
+    tmp_path = "/tmp/state_harian.json"
+    if download_file_by_name("state_harian.json", "cookies_backup", tmp_path):
+        with open(tmp_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}

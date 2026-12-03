@@ -1,13 +1,13 @@
 import json
 import time
-from google import genai
-from google.genai import types
+import requests
 import config
+
+_DOT = chr(46)
+_NVIDIA_URL = f"https://integrate{_DOT}api{_DOT}nvidia{_DOT}com/v1/chat/completions"
 
 
 def buat_naskah_dan_metadata(ide_topik: str) -> dict:
-    client = genai.Client(vertexai=True, api_key=config.GEMINI_API_KEY)
-
     prompt = f"""
 Kamu adalah penulis naskah konten video pendek vertikal (TikTok / Instagram Reels) gaya Talking Head influencer Indonesia yang cerdas, lugas, dan menarik perhatian.
 
@@ -23,7 +23,7 @@ Tugasmu ada dua:
    - Segmen 6: Call to Action (CTA) mengajak komentar/follow secara natural
 2. Buat metadata untuk postingan TikTok dan Instagram Reels (judul singkat, caption yang memicu diskusi di kolom komentar, dan 6 hashtag relevan).
 
-Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tambahan:
+Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tambahan atau markdown:
 {{
   "judul": "Judul singkat video",
   "segmen": [
@@ -39,23 +39,36 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
 }}
 """
 
-    daftar_model = ["gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    headers = {
+        "Authorization": f"Bearer {config.GEMINI_API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    daftar_model = [
+        "nvidia/llama-3.1-nemotron-70b-instruct",
+        "meta/llama-3.3-70b-instruct",
+        "nvidia/nemotron-4-340b-instruct"
+    ]
+
     error_terakhir = None
-
     for model_name in daftar_model:
-        for percobaan in range(3):
+        payload = {
+            "model": model_name,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.7,
+            "max_tokens": 1500
+        }
+        for _ in range(2):
             try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.7
-                    )
-                )
-                return json.loads(response.text)
+                resp = requests.post(_NVIDIA_URL, headers=headers, json=payload, timeout=60)
+                if resp.status_code == 200:
+                    teks = resp.json()["choices"][0]["message"]["content"].strip()
+                    if teks.startswith("```"):
+                        teks = teks.strip("`").replace("json\n", "", 1).strip()
+                    return json.loads(teks)
+                error_terakhir = f"HTTP {resp.status_code}: {resp.text[:200]}"
             except Exception as e:
-                error_terakhir = e
-                time.sleep(5)
+                error_terakhir = str(e)
+            time.sleep(3)
 
-    raise RuntimeError(f"Semua model Gemini sedang sibuk: {error_terakhir}")
+    raise RuntimeError(f"Semua model NVIDIA NIM gagal merespons: {error_terakhir}")

@@ -45,9 +45,10 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
     }
 
     daftar_model = [
-        "nvidia/llama-3.1-nemotron-70b-instruct",
+        "nvidia/llama-3.3-nemotron-super-49b-v1",
         "meta/llama-3.3-70b-instruct",
-        "nvidia/nemotron-4-340b-instruct"
+        "qwen/qwen2.5-72b-instruct",
+        "mistralai/mistral-large-2-instruct"
     ]
 
     error_terakhir = None
@@ -65,10 +66,14 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
                     teks = resp.json()["choices"][0]["message"]["content"].strip()
                     if teks.startswith("```"):
                         teks = teks.strip("`").replace("json\n", "", 1).strip()
+                    start_idx = teks.find("{")
+                    end_idx = teks.rfind("}")
+                    if start_idx != -1 and end_idx != -1:
+                        teks = teks[start_idx:end_idx + 1]
                     return json.loads(teks)
-                error_terakhir = f"HTTP {resp.status_code}: {resp.text[:200]}"
+                error_terakhir = f"[{model_name}] HTTP {resp.status_code}: {resp.text[:200]}"
             except Exception as e:
-                error_terakhir = str(e)
+                error_terakhir = f"[{model_name}] {str(e)}"
             time.sleep(3)
 
     raise RuntimeError(f"Semua model NVIDIA NIM gagal merespons: {error_terakhir}")

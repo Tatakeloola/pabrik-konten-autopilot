@@ -9,8 +9,8 @@ import config
 import drive_sheets
 import telegram_bot
 
+
 def buat_srt_via_hf(video_path: str, srt_output_path: str) -> bool:
-    """Mengirim klip MP4 ke Hugging Face Space faster-whisper untuk mendapatkan .srt"""
     try:
         client = Client(config.HF_SPACE_URL)
         result = client.predict(
@@ -25,11 +25,11 @@ def buat_srt_via_hf(video_path: str, srt_output_path: str) -> bool:
         print(f"Error transkripsi HF Space: {e}")
     return False
 
+
 async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, outfit_path: str, dialog_teks: str, out_mp4: str) -> bool:
-    """Membuka 1 profil Camoufox untuk men-generate 1 klip 10 detik dengan karakter + outfit pilihan"""
     cookies_file = f"/tmp/{akun_id}.json"
     if not drive_sheets.download_file_by_name(f"{akun_id}.json", "cookies_backup", cookies_file):
-        telegram_bot.kirim_pesan(f"⚠️ File cookies `{akun_id}.json` belum ada di folder `cookies_backup` Google Drive!")
+        telegram_bot.kirim_pesan(f"File cookies {akun_id}.json belum ada di folder cookies_backup Google Drive!")
         return False
 
     with open(cookies_file, "r", encoding="utf-8") as f:
@@ -59,7 +59,7 @@ async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, outfit_path:
             await page.wait_for_timeout(4000)
 
             if "://google.com" in page.url:
-                telegram_bot.kirim_pesan(f"🔐 *Sesi Login Habis:* Akun `{akun_id}` ter-logout. Silakan ekspor ulang cookies dari Firefox laptop dan unggah ke `cookies_backup/`.")
+                telegram_bot.kirim_pesan(f"Sesi Login Habis: Akun {akun_id} ter-logout. Ekspor ulang cookies dari Firefox.")
                 return False
 
             new_proj = page.locator("button:has-text('New project'), button:has-text('New Project')").first
@@ -67,26 +67,50 @@ async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, outfit_path:
                 await new_proj.click()
                 await page.wait_for_timeout(3000)
 
-            # Unggah foto karakter utama + gambar outfit jika tersedia
+            agent_toggle = page.locator("button[aria-label*='Agent'], button:has-text('Agent')").first
+            if await agent_toggle.is_visible():
+                aria_pressed = await agent_toggle.get_attribute("aria-pressed")
+                if aria_pressed == "false":
+                    await agent_toggle.click()
+                    await page.wait_for_timeout(1000)
+
+            settings_btn = page.locator("button[aria-label*='Settings'], button:has-text('Omni'), button:has-text('Veo')").first
+            if await settings_btn.is_visible():
+                await settings_btn.click()
+                await page.wait_for_timeout(1500)
+                omni_opt = page.locator("text=/Omni 1.2 Flash/i").first
+                if await omni_opt.is_visible():
+                    await omni_opt.click()
+                ratio_opt = page.locator("text=/9:16/").first
+                if await ratio_opt.is_visible():
+                    await ratio_opt.click()
+                await page.keyboard.press("Escape")
+                await page.wait_for_timeout(1000)
+
             file_input = page.locator("input[type='file']").first
             if outfit_path and os.path.exists(outfit_path):
                 await file_input.set_input_files([karakter_path, outfit_path])
                 prompt_text = (
-                    f"Vertical 9:16 video. The exact same person from the first reference image wearing the outfit from the second reference image, "
-                    f"talking head influencer speaking naturally to camera in Indonesian: \"{dialog_teks}\""
+                    f"Use Omni 1.2 Flash, vertical 9:16 aspect ratio, 1x output. "
+                    f"Character reference: the exact person from the first uploaded image (karakter_master.png) wearing the exact outfit from the second uploaded image. "
+                    f"Voice: keep a consistent natural Indonesian male/female influencer voice tone across all clips. "
+                    f"Action: Talking head influencer looking directly at the camera with natural hand gestures, speaking clearly in Indonesian: \"{dialog_teks}\""
                 )
             else:
                 await file_input.set_input_files(karakter_path)
-                prompt_text = f"Vertical 9:16 video. Talking head influencer speaking naturally to camera in Indonesian: \"{dialog_teks}\""
+                prompt_text = (
+                    f"Use Omni 1.2 Flash, vertical 9:16 aspect ratio, 1x output. "
+                    f"Character reference: the exact person from the uploaded image (karakter_master.png). "
+                    f"Voice: keep a consistent natural Indonesian influencer voice tone across all clips. "
+                    f"Action: Talking head influencer looking directly at the camera with natural hand gestures, speaking clearly in Indonesian: \"{dialog_teks}\""
+                )
 
             await page.wait_for_timeout(5000)
 
-            # Isi kotak prompt
             prompt_box = page.locator("textarea").first
             await prompt_box.fill(prompt_text)
             await page.wait_for_timeout(1500)
 
-            # Klik Generate & Approve 30 kredit
             gen_btn = page.locator("button:has-text('Generate'), button[aria-label*='Generate']").first
             await gen_btn.click()
             await page.wait_for_timeout(3000)
@@ -95,7 +119,6 @@ async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, outfit_path:
             if await approve_btn.is_visible():
                 await approve_btn.click()
 
-            # Tunggu proses render selesai & tombol Download muncul (maksimal 4 menit)
             download_btn = page.locator("button:has-text('Download'), a:has-text('Download')").first
             await download_btn.wait_for(state="visible", timeout=240000)
 
@@ -115,8 +138,8 @@ async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, outfit_path:
         print(f"Error pada {akun_id}: {e}")
         return False
 
+
 async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, ref_video_path: str, out_final_mp4: str) -> dict:
-    """Menjalankan Sesi 1, Sesi 2, atau Sesi 3 perakitan & motion graphic di Claude Web"""
     cookies_file = f"/tmp/{akun_claude}.json"
     if not drive_sheets.download_file_by_name(f"{akun_claude}.json", "cookies_backup", cookies_file):
         return {"status": "ERROR", "pesan": f"Cookies {akun_claude}.json tidak ditemukan"}
@@ -151,7 +174,9 @@ async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, r
                 if "login" in page.url:
                     return {"status": "ERROR", "pesan": f"Akun {akun_claude} ter-logout"}
 
-                semua_file = [ref_video_path]
+                semua_file = []
+                if ref_video_path and os.path.exists(ref_video_path):
+                    semua_file.append(ref_video_path)
                 for i in range(1, 7):
                     semua_file.append(os.path.join(paket_dir, f"clip_{i}.mp4"))
                     semua_file.append(os.path.join(paket_dir, f"clip_{i}.srt"))
@@ -160,10 +185,13 @@ async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, r
                 await file_input.set_input_files(semua_file)
                 await page.wait_for_timeout(8000)
 
+                nama_ref = os.path.basename(ref_video_path) if ref_video_path else "video referensi"
                 master_prompt = (
-                    "Gunakan Skill Motion Graphic. Rakit ke-6 klip video (clip_1.mp4 sampai clip_6.mp4) menjadi 1 video vertikal 9:16 berdurasi 60 detik. "
-                    "Gunakan file transkrip .srt masing-masing klip sebagai patokan waktu akurat untuk memunculkan animasi teks dan motion graphic "
-                    "yang meniru gaya visual, warna, dan transisi dari video referensi yang dilampirkan. Ekspor menjadi 1 file MP4 final."
+                    f"Use the Motion Graphic skill. Create a full 60-second vertical 9:16 talking head video by combining "
+                    f"clip_1.mp4, clip_2.mp4, clip_3.mp4, clip_4.mp4, clip_5.mp4, and clip_6.mp4 in exact sequential order. "
+                    f"Use {nama_ref} strictly as the visual style, typography, color palette, and motion graphic transition reference. "
+                    f"Synchronize every animated text callout, icon, and data visualization precisely with the timestamps in clip_1.srt through clip_6.srt. "
+                    f"Alternate smoothly between the talking head speaker and full-screen motion graphic overlays, then render and export the final merged MP4 file."
                 )
                 chat_box = page.locator("div[contenteditable='true']").first
                 await chat_box.fill(master_prompt)
@@ -176,7 +204,7 @@ async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, r
                 await page.wait_for_timeout(4000)
 
                 chat_box = page.locator("div[contenteditable='true']").first
-                await chat_box.fill("lanjutkan projek ini dari titik kamu berhenti")
+                await chat_box.fill("continue from last point")
                 await page.keyboard.press("Enter")
 
             for _ in range(72):

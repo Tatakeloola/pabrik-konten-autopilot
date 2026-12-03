@@ -24,6 +24,6 @@ MAX_CONCURRENT_BROWSERS = 3  # Maksimal 3 Camoufox serentak agar RAM GitHub (7 G
 CIRCUIT_BREAKER_LIMIT = 3    # Berhenti otomatis & lapor Telegram jika gagal 3x beruntun
 
 # URL Target
-FLOW_URL = "https://labs.google"
+FLOW_URL = "https://google.com"
 CLAUDE_URL = "https://claude.ai"
 ZERNIO_BASE_URL = "https://zernio.com"

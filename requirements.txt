@@ -1,0 +1,8 @@
+camoufox[geoip]>=0.4.11
+playwright>=1.48.0
+google-genai>=0.3.0
+google-api-python-client>=2.150.0
+google-auth>=2.35.0
+gradio_client>=1.4.0
+requests>=2.32.0
+pytz>=2024.2

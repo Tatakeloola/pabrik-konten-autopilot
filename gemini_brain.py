@@ -12,9 +12,8 @@ _MODELS_URL = f"{_BASE_NVIDIA}/models"
 def ambil_model_aktif(headers: dict) -> list:
     prioritas = [
         "nvidia/nemotron-3.5-lightning-30b-a3b",
-        "nvidia/nemotron-3-ultra-550b-a55b",
         "deepseek-ai/deepseek-v4.1-flash",
-        "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        "nvidia/nemotron-3-ultra-550b-a55b"
     ]
     try:
         r = requests.get(_MODELS_URL, headers=headers, timeout=20)
@@ -25,7 +24,7 @@ def ambil_model_aktif(headers: dict) -> list:
             kandidat_lain = [
                 m for m in tersedia
                 if any(k in m.lower() for k in ["nemotron-3", "deepseek-v4", "kimi-k3", "qwen3", "llama-4"])
-                and not any(x in m.lower() for x in ["embed", "rerank", "parse", "ocr", "safety", "transcribe", "guard"])
+                and not any(x in m.lower() for x in ["embed", "rerank", "parse", "ocr", "safety", "transcribe", "guard", "reasoning", "omni", "vl"])
             ]
             for k in kandidat_lain:
                 if k not in hasil:
@@ -82,13 +81,17 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
             "model": model_name,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.7,
-            "max_tokens": 1800
+            "max_tokens": 4096
         }
         for _ in range(2):
             try:
                 resp = requests.post(_CHAT_URL, headers=headers, json=payload, timeout=60)
                 if resp.status_code == 200:
-                    teks = resp.json()["choices"][0]["message"]["content"].strip()
+                    msg = resp.json()["choices"][0]["message"]
+                    teks = (msg.get("content") or "").strip()
+                    if not teks:
+                        error_terakhir = f"[{model_name}] Konten kosong (kehabisan token)"
+                        continue
                     if "</think>" in teks:
                         teks = teks.split("</think>")[-1].strip()
                     if teks.startswith("```"):

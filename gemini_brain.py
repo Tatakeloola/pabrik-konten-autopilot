@@ -1,11 +1,12 @@
 import json
+import time
 from google import genai
 from google.genai import types
 import config
 
 
 def buat_naskah_dan_metadata(ide_topik: str) -> dict:
-    client = genai.Client(api_key=config.GEMINI_API_KEY)
+    client = genai.Client(vertexai=True, api_key=config.GEMINI_API_KEY)
 
     prompt = f"""
 Kamu adalah penulis naskah konten video pendek vertikal (TikTok / Instagram Reels) gaya Talking Head influencer Indonesia yang cerdas, lugas, dan menarik perhatian.
@@ -38,12 +39,23 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
 }}
 """
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.7
-        )
-    )
-    return json.loads(response.text)
+    daftar_model = ["gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    error_terakhir = None
+
+    for model_name in daftar_model:
+        for percobaan in range(3):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.7
+                    )
+                )
+                return json.loads(response.text)
+            except Exception as e:
+                error_terakhir = e
+                time.sleep(5)
+
+    raise RuntimeError(f"Semua model Gemini sedang sibuk: {error_terakhir}")

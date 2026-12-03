@@ -12,13 +12,20 @@ SCOPES = [
     "https://googleapis.com"
 ]
 
+
 def get_services():
+    creds_info = dict(config.GOOGLE_CREDS_DICT)
+    if "private_key" in creds_info:
+        creds_info["private_key"] = creds_info["private_key"].replace("\\n", "\n")
+
     creds = service_account.Credentials.from_service_account_info(
-        config.GOOGLE_CREDS_DICT, scopes=SCOPES
+        creds_info,
+        scopes=SCOPES
     )
-    drive_service = build("drive", "v3", credentials=creds)
-    sheets_service = build("sheets", "v4", credentials=creds)
+    drive_service = build("drive", "v3", credentials=creds, cache_discovery=False)
+    sheets_service = build("sheets", "v4", credentials=creds, cache_discovery=False)
     return drive_service, sheets_service
+
 
 def get_subfolder_id(drive_service, folder_name, parent_id=None):
     parent = parent_id or config.DRIVE_FOLDER_ID
@@ -34,6 +41,7 @@ def get_subfolder_id(drive_service, folder_name, parent_id=None):
     }
     folder = drive_service.files().create(body=meta, fields="id").execute()
     return folder["id"]
+
 
 def ambil_ide_harian(jumlah=5):
     _, sheets = get_services()
@@ -52,6 +60,7 @@ def ambil_ide_harian(jumlah=5):
                 break
     return ide_terpilih
 
+
 def update_status_ide(row_num, status_baru, tanggal_str=""):
     _, sheets = get_services()
     body = {"values": [[status_baru, tanggal_str]]}
@@ -61,6 +70,7 @@ def update_status_ide(row_num, status_baru, tanggal_str=""):
         valueInputOption="RAW",
         body=body
     ).execute()
+
 
 def upload_file(local_path, folder_name, parent_id=None, custom_name=None):
     drive, _ = get_services()
@@ -76,6 +86,7 @@ def upload_file(local_path, folder_name, parent_id=None, custom_name=None):
     media = MediaFileUpload(local_path, resumable=True)
     uploaded = drive.files().create(body=meta, media_body=media, fields="id, webViewLink").execute()
     return uploaded
+
 
 def download_file_by_name(file_name, folder_name, dest_path, parent_id=None):
     drive, _ = get_services()
@@ -94,6 +105,7 @@ def download_file_by_name(file_name, folder_name, dest_path, parent_id=None):
             _, done = downloader.next_chunk()
     return True
 
+
 def pilih_referensi_acak(dest_dir):
     drive, _ = get_services()
     ref_folder_id = get_subfolder_id(drive, "koleksi_referensi")
@@ -106,8 +118,8 @@ def pilih_referensi_acak(dest_dir):
     download_file_by_name(terpilih["name"], "koleksi_referensi", dest_path)
     return dest_path
 
+
 def pilih_outfit_acak(dest_path, sudah_dipakai=None):
-    """Memilih 1 gambar baju dari aset_tetap/koleksi_outfit yang belum dipakai video lain hari ini"""
     drive, _ = get_services()
     aset_id = get_subfolder_id(drive, "aset_tetap")
     outfit_folder_id = get_subfolder_id(drive, "koleksi_outfit", parent_id=aset_id)
@@ -123,11 +135,13 @@ def pilih_outfit_acak(dest_path, sudah_dipakai=None):
     download_file_by_name(terpilih["name"], "koleksi_outfit", dest_path, parent_id=aset_id)
     return terpilih["name"]
 
+
 def simpan_state(state_dict):
     tmp_path = "/tmp/state_harian.json"
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(state_dict, f, indent=2)
     upload_file(tmp_path, "cookies_backup", custom_name="state_harian.json")
+
 
 def baca_state():
     tmp_path = "/tmp/state_harian.json"

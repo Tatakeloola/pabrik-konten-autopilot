@@ -17,12 +17,16 @@ SHEET_ID = os.environ.get("SHEET_ID", "")
 HF_SPACE_URL = os.environ.get("HF_SPACE_URL", "").rstrip("/")
 
 _raw_sa = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
-if _raw_sa.startswith("{"):
-    GOOGLE_CREDS_DICT = json.loads(_raw_sa)
-elif _raw_sa:
-    GOOGLE_CREDS_DICT = json.loads(base64.b64decode(_raw_sa).decode("utf-8"))
-else:
-    GOOGLE_CREDS_DICT = {}
+GOOGLE_CREDS_DICT = {}
+if _raw_sa:
+    if _raw_sa.startswith("{"):
+        GOOGLE_CREDS_DICT = json.loads(_raw_sa)
+    else:
+        try:
+            decoded = base64.b64decode(_raw_sa).decode("utf-8")
+            GOOGLE_CREDS_DICT = json.loads(decoded)
+        except Exception as e:
+            raise ValueError(f"Format GOOGLE_SERVICE_ACCOUNT_JSON tidak valid! Pastikan Anda menyalin isi utuh file .json yang diawali tanda kurung kurawal {{ dan diakhiri }}. Detail: {e}")
 
 # Pengaturan Produksi Harian
 TOTAL_VIDEO_HARIAN = 5

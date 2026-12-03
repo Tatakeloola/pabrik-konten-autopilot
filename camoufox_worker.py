@@ -17,7 +17,6 @@ def buat_srt_via_hf(video_path: str, srt_output_path: str) -> bool:
             video_file=handle_file(video_path),
             api_name="/predict"
         )
-        # result adalah tuple: (teks_srt, path_file_srt)
         srt_temp_path = result[1]
         if srt_temp_path and os.path.exists(srt_temp_path):
             shutil.copy(srt_temp_path, srt_output_path)
@@ -26,8 +25,8 @@ def buat_srt_via_hf(video_path: str, srt_output_path: str) -> bool:
         print(f"Error transkripsi HF Space: {e}")
     return False
 
-async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, dialog_teks: str, out_mp4: str) -> bool:
-    """Membuka 1 profil Camoufox untuk men-generate 1 klip 10 detik di Google Flow"""
+async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, outfit_path: str, dialog_teks: str, out_mp4: str) -> bool:
+    """Membuka 1 profil Camoufox untuk men-generate 1 klip 10 detik dengan karakter + outfit pilihan"""
     cookies_file = f"/tmp/{akun_id}.json"
     if not drive_sheets.download_file_by_name(f"{akun_id}.json", "cookies_backup", cookies_file):
         telegram_bot.kirim_pesan(f"⚠️ File cookies `{akun_id}.json` belum ada di folder `cookies_backup` Google Drive!")
@@ -36,7 +35,6 @@ async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, dialog_teks:
     with open(cookies_file, "r", encoding="utf-8") as f:
         raw_cookies = json.load(f)
 
-    # Normalisasi atribut sameSite agar kompatibel dengan Playwright/Camoufox
     clean_cookies = []
     for c in raw_cookies:
         cookie = {
@@ -60,25 +58,32 @@ async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, dialog_teks:
             await page.goto(config.FLOW_URL, wait_until="networkidle", timeout=60000)
             await page.wait_for_timeout(4000)
 
-            # Cek apakah sesi ter-logout (mengarah ke halaman Sign In Google)
             if "://google.com" in page.url:
-                telegram_bot.kirim_pesan(f"🔐 *Sesi Login Habis:* Akun `{akun_id}` ter-logout. Silakan ekspor ulang cookies dari browser laptop dan unggah ke `cookies_backup/`.")
+                telegram_bot.kirim_pesan(f"🔐 *Sesi Login Habis:* Akun `{akun_id}` ter-logout. Silakan ekspor ulang cookies dari Firefox laptop dan unggah ke `cookies_backup/`.")
                 return False
 
-            # Klik New Project jika ada
             new_proj = page.locator("button:has-text('New project'), button:has-text('New Project')").first
             if await new_proj.is_visible():
                 await new_proj.click()
                 await page.wait_for_timeout(3000)
 
-            # Unggah foto karakter utama
+            # Unggah foto karakter utama + gambar outfit jika tersedia
             file_input = page.locator("input[type='file']").first
-            await file_input.set_input_files(karakter_path)
-            await page.wait_for_timeout(4000)
+            if outfit_path and os.path.exists(outfit_path):
+                await file_input.set_input_files([karakter_path, outfit_path])
+                prompt_text = (
+                    f"Vertical 9:16 video. The exact same person from the first reference image wearing the outfit from the second reference image, "
+                    f"talking head influencer speaking naturally to camera in Indonesian: \"{dialog_teks}\""
+                )
+            else:
+                await file_input.set_input_files(karakter_path)
+                prompt_text = f"Vertical 9:16 video. Talking head influencer speaking naturally to camera in Indonesian: \"{dialog_teks}\""
 
-            # Isi kotak prompt dengan dialog segmen 10 detik
+            await page.wait_for_timeout(5000)
+
+            # Isi kotak prompt
             prompt_box = page.locator("textarea").first
-            await prompt_box.fill(f"Talking head influencer speaking naturally to camera in Indonesian: \"{dialog_teks}\"")
+            await prompt_box.fill(prompt_text)
             await page.wait_for_timeout(1500)
 
             # Klik Generate & Approve 30 kredit
@@ -99,7 +104,6 @@ async def jalankan_satu_klip_flow(akun_id: str, karakter_path: str, dialog_teks:
             download = await download_info.value
             await download.save_as(out_mp4)
 
-            # Simpan cookies terbaru kembali ke Google Drive agar sesi tetap awet
             updated_cookies = await context.cookies()
             with open(cookies_file, "w", encoding="utf-8") as f:
                 json.dump(updated_cookies, f)
@@ -147,7 +151,6 @@ async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, r
                 if "login" in page.url:
                     return {"status": "ERROR", "pesan": f"Akun {akun_claude} ter-logout"}
 
-                # Kumpulkan seluruh file klip (.mp4), transkrip (.srt), dan video referensi
                 semua_file = [ref_video_path]
                 for i in range(1, 7):
                     semua_file.append(os.path.join(paket_dir, f"clip_{i}.mp4"))
@@ -166,7 +169,6 @@ async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, r
                 await chat_box.fill(master_prompt)
                 await page.keyboard.press("Enter")
             else:
-                # Sesi 2 atau Sesi 3: Buka riwayat chat terakhir dan lanjutkan
                 await page.goto("https://claude.ai", wait_until="networkidle", timeout=60000)
                 await page.wait_for_timeout(4000)
                 first_chat = page.locator("a[href*='/chat/']").first
@@ -177,7 +179,6 @@ async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, r
                 await chat_box.fill("lanjutkan projek ini dari titik kamu berhenti")
                 await page.keyboard.press("Enter")
 
-            # Pantau hasil hingga tombol Download muncul ATAU terkena limit 5 jam (maksimal pantau 12 menit)
             for _ in range(72):
                 await page.wait_for_timeout(10000)
                 dl_btn = page.locator("button:has-text('Download'), a:has-text('Download')").last
@@ -187,7 +188,6 @@ async def jalankan_sesi_claude(akun_claude: str, sesi_ke: int, paket_dir: str, r
                     dl = await dl_info.value
                     await dl.save_as(out_final_mp4)
 
-                    # Simpan cookies & URL chat
                     updated_cookies = await context.cookies()
                     with open(cookies_file, "w", encoding="utf-8") as f:
                         json.dump(updated_cookies, f)

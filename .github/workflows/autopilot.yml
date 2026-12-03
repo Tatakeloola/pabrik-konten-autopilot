@@ -1,0 +1,84 @@
+name: Pabrik Konten Autopilot 24 Jam
+
+on:
+  workflow_dispatch:
+    inputs:
+      tugas:
+        description: "Pilih tahapan manual untuk uji coba (naskah, flow, laporan_pagi, cek_telegram, claude_1, claude_2, claude_3, upload_1, upload_2)"
+        required: true
+        default: "naskah"
+  schedule:
+    # Semua waktu dalam UTC (WIB = UTC + 7)
+    - cron: "0 18 * * *"    # 01:00 WIB - Gemini buat 5 naskah & caption
+    - cron: "15 18 * * *"   # 01:15 WIB - Estafet 30 klip Flow + Auto .srt HF
+    - cron: "0 23 * * *"    # 06:00 WIB - Laporan klip pagi ke Telegram
+    - cron: "*/15 * * * *"  # Setiap 15 menit - Cek perintah /ulang & /batal di Telegram
+    - cron: "0 1 * * *"     # 08:00 WIB - Claude Sesi 1
+    - cron: "15 6 * * *"    # 13:15 WIB - Cek dinamis Claude Sesi 2
+    - cron: "45 6 * * *"    # 13:45 WIB - Cadangan cek dinamis Claude Sesi 2
+    - cron: "45 8 * * *"    # 15:45 WIB - Upload Gelombang 1 ke Zernio (slot 16.00-22.00)
+    - cron: "45 11 * * *"   # 18:45 WIB - Cek dinamis Claude Sesi 3 (susulan)
+    - cron: "15 12 * * *"   # 19:15 WIB - Cadangan cek dinamis Claude Sesi 3
+    - cron: "35 16 * * *"   # 23:35 WIB - Upload Gelombang 2 ke Zernio (slot 00.00)
+
+jobs:
+  jalankan_pabrik:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+      ZERNIO_TIKTOK_ID: ${{ secrets.ZERNIO_TIKTOK_ID }}
+      ZERNIO_IG_ID: ${{ secrets.ZERNIO_IG_ID }}
+      DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+      SHEET_ID: ${{ secrets.SHEET_ID }}
+      HF_SPACE_URL: ${{ secrets.HF_SPACE_URL }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+
+    steps:
+      - name: Ambil Kode Repositori
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instal Pustaka & Browser Camoufox
+        run: |
+          pip install -r requirements.txt
+          python -m camoufox fetch
+
+      - name: Tentukan Tugas Sesuai Jadwal WIB
+        id: pilih_tugas
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            echo "aksi=${{ github.event.inputs.tugas }}" >> $GITHUB_OUTPUT
+          else
+            JAM_WIB=$(TZ='Asia/Jakarta' date +%H:%M)
+            echo "Waktu eksekusi: $JAM_WIB WIB"
+            if [[ "$JAM_WIB" > "00:50" && "$JAM_WIB" < "01:12" ]]; then
+              echo "aksi=naskah" >> $GITHUB_OUTPUT
+            elif [[ "$JAM_WIB" > "01:12" && "$JAM_WIB" < "02:00" ]]; then
+              echo "aksi=flow" >> $GITHUB_OUTPUT
+            elif [[ "$JAM_WIB" > "05:50" && "$JAM_WIB" < "06:20" ]]; then
+              echo "aksi=laporan_pagi" >> $GITHUB_OUTPUT
+            elif [[ "$JAM_WIB" > "07:50" && "$JAM_WIB" < "08:30" ]]; then
+              echo "aksi=claude_1" >> $GITHUB_OUTPUT
+            elif [[ "$JAM_WIB" > "13:05" && "$JAM_WIB" < "14:20" ]]; then
+              echo "aksi=claude_2" >> $GITHUB_OUTPUT
+            elif [[ "$JAM_WIB" > "15:35" && "$JAM_WIB" < "16:00" ]]; then
+              echo "aksi=upload_1" >> $GITHUB_OUTPUT
+            elif [[ "$JAM_WIB" > "18:35" && "$JAM_WIB" < "19:45" ]]; then
+              echo "aksi=claude_3" >> $GITHUB_OUTPUT
+            elif [[ "$JAM_WIB" > "23:25" && "$JAM_WIB" < "23:55" ]]; then
+              echo "aksi=upload_2" >> $GITHUB_OUTPUT
+            else
+              echo "aksi=cek_telegram" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+      - name: Eksekusi Orkestrator
+        run: python main_orchestrator.py ${{ steps.pilih_tugas.outputs.aksi }}

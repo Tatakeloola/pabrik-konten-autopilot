@@ -1,5 +1,6 @@
 import os
 import json
+import base64
 import pytz
 
 WIB = pytz.timezone("Asia/Jakarta")
@@ -15,13 +16,19 @@ DRIVE_FOLDER_ID = os.environ.get("DRIVE_FOLDER_ID", "")
 SHEET_ID = os.environ.get("SHEET_ID", "")
 HF_SPACE_URL = os.environ.get("HF_SPACE_URL", "").rstrip("/")
 
-GOOGLE_CREDS_DICT = json.loads(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "{}"))
+_raw_sa = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+if _raw_sa.startswith("{"):
+    GOOGLE_CREDS_DICT = json.loads(_raw_sa)
+elif _raw_sa:
+    GOOGLE_CREDS_DICT = json.loads(base64.b64decode(_raw_sa).decode("utf-8"))
+else:
+    GOOGLE_CREDS_DICT = {}
 
 # Pengaturan Produksi Harian
 TOTAL_VIDEO_HARIAN = 5
 KLIP_PER_VIDEO = 6
-MAX_CONCURRENT_BROWSERS = 3  # Maksimal 3 Camoufox serentak agar RAM GitHub (7 GB) aman
-CIRCUIT_BREAKER_LIMIT = 3    # Berhenti otomatis & lapor Telegram jika gagal 3x beruntun
+MAX_CONCURRENT_BROWSERS = 3
+CIRCUIT_BREAKER_LIMIT = 3
 
 # URL Target
 FLOW_URL = "https://google.com"

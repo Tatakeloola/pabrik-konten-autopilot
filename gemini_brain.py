@@ -3,6 +3,7 @@ from google import genai
 from google.genai import types
 import config
 
+
 def buat_naskah_dan_metadata(ide_topik: str) -> dict:
     client = genai.Client(api_key=config.GEMINI_API_KEY)
 
@@ -38,7 +39,7 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
 """
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",

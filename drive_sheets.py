@@ -27,7 +27,6 @@ def get_subfolder_id(drive_service, folder_name, parent_id=None):
     files = res.get("files", [])
     if files:
         return files[0]["id"]
-    # Buat folder otomatis jika belum ada
     meta = {
         "name": folder_name,
         "mimeType": "application/vnd.google-apps.folder",
@@ -68,7 +67,6 @@ def upload_file(local_path, folder_name, parent_id=None, custom_name=None):
     target_folder_id = get_subfolder_id(drive, folder_name, parent_id)
     file_name = custom_name or os.path.basename(local_path)
 
-    # Hapus file lama dengan nama sama jika ada (untuk overwrite bersih)
     q = f"name='{file_name}' and '{target_folder_id}' in parents and trashed=false"
     existing = drive.files().list(q=q, fields="files(id)").execute().get("files", [])
     for f in existing:
@@ -107,6 +105,23 @@ def pilih_referensi_acak(dest_dir):
     dest_path = os.path.join(dest_dir, terpilih["name"])
     download_file_by_name(terpilih["name"], "koleksi_referensi", dest_path)
     return dest_path
+
+def pilih_outfit_acak(dest_path, sudah_dipakai=None):
+    """Memilih 1 gambar baju dari aset_tetap/koleksi_outfit yang belum dipakai video lain hari ini"""
+    drive, _ = get_services()
+    aset_id = get_subfolder_id(drive, "aset_tetap")
+    outfit_folder_id = get_subfolder_id(drive, "koleksi_outfit", parent_id=aset_id)
+    q = f"'{outfit_folder_id}' in parents and trashed=false"
+    files = drive.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+    if not files:
+        return None
+
+    kandidat = [f for f in files if f["name"] not in (sudah_dipakai or [])]
+    if not kandidat:
+        kandidat = files
+    terpilih = random.choice(kandidat)
+    download_file_by_name(terpilih["name"], "koleksi_outfit", dest_path, parent_id=aset_id)
+    return terpilih["name"]
 
 def simpan_state(state_dict):
     tmp_path = "/tmp/state_harian.json"

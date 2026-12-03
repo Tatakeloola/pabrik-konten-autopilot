@@ -2,6 +2,7 @@ import os
 import io
 import json
 import random
+import google.auth.transport.requests
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
@@ -18,12 +19,12 @@ def get_services():
     if "private_key" in creds_info:
         creds_info["private_key"] = creds_info["private_key"].replace("\\n", "\n")
 
-    creds = service_account.Credentials.from_service_account_info(
-        creds_info,
-        scopes=SCOPES
-    )
-    drive_service = build("drive", "v3", credentials=creds, cache_discovery=False)
-    sheets_service = build("sheets", "v4", credentials=creds, cache_discovery=False)
+    raw_creds = service_account.Credentials.from_service_account_info(creds_info)
+    scoped_creds = raw_creds.with_scopes(SCOPES)
+    scoped_creds.refresh(google.auth.transport.requests.Request())
+
+    drive_service = build("drive", "v3", credentials=scoped_creds, cache_discovery=False)
+    sheets_service = build("sheets", "v4", credentials=scoped_creds, cache_discovery=False)
     return drive_service, sheets_service
 
 

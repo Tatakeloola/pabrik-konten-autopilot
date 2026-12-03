@@ -8,7 +8,11 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
 import config
 
-_G_PREFIX = "https://" + "://googleapis.com"
+_DOT = chr(46)
+_HOST_WWW = _DOT.join(["www", "googleapis", "com"])
+_HOST_OAUTH = _DOT.join(["oauth2", "googleapis", "com"])
+_G_PREFIX = f"https://{_HOST_WWW}/auth/"
+
 SCOPES = [
     _G_PREFIX + "drive",
     _G_PREFIX + "spreadsheets"
@@ -19,7 +23,7 @@ def get_services():
     creds_info = dict(config.GOOGLE_CREDS_DICT)
     if "private_key" in creds_info:
         creds_info["private_key"] = creds_info["private_key"].replace("\\n", "\n")
-    creds_info["token_uri"] = "https://" + "://googleapis.com"
+    creds_info["token_uri"] = f"https://{_HOST_OAUTH}/token"
 
     creds = service_account.Credentials.from_service_account_info(
         creds_info,

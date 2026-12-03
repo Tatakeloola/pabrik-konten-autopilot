@@ -4,7 +4,37 @@ import requests
 import config
 
 _DOT = chr(46)
-_NVIDIA_URL = f"https://integrate{_DOT}api{_DOT}nvidia{_DOT}com/v1/chat/completions"
+_BASE_NVIDIA = f"https://integrate{_DOT}api{_DOT}nvidia{_DOT}com/v1"
+_CHAT_URL = f"{_BASE_NVIDIA}/chat/completions"
+_MODELS_URL = f"{_BASE_NVIDIA}/models"
+
+
+def ambil_model_aktif(headers: dict) -> list:
+    prioritas = [
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "nvidia/nemotron-3-ultra-550b-a55b",
+        "deepseek-ai/deepseek-v4.1-flash",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    ]
+    try:
+        r = requests.get(_MODELS_URL, headers=headers, timeout=20)
+        if r.status_code == 200:
+            data = r.json().get("data", [])
+            tersedia = [m["id"] for m in data if "id" in m]
+            hasil = [m for m in prioritas if m in tersedia]
+            kandidat_lain = [
+                m for m in tersedia
+                if any(k in m.lower() for k in ["nemotron-3", "deepseek-v4", "kimi-k3", "qwen3", "llama-4"])
+                and not any(x in m.lower() for x in ["embed", "rerank", "parse", "ocr", "safety", "transcribe", "guard"])
+            ]
+            for k in kandidat_lain:
+                if k not in hasil:
+                    hasil.append(k)
+            if hasil:
+                return hasil[:5]
+    except Exception:
+        pass
+    return prioritas
 
 
 def buat_naskah_dan_metadata(ide_topik: str) -> dict:
@@ -44,26 +74,23 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
         "Content-Type": "application/json"
     }
 
-    daftar_model = [
-        "nvidia/llama-3.3-nemotron-super-49b-v1",
-        "meta/llama-3.3-70b-instruct",
-        "qwen/qwen2.5-72b-instruct",
-        "mistralai/mistral-large-2-instruct"
-    ]
-
+    daftar_model = ambil_model_aktif(headers)
     error_terakhir = None
+
     for model_name in daftar_model:
         payload = {
             "model": model_name,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.7,
-            "max_tokens": 1500
+            "max_tokens": 1800
         }
         for _ in range(2):
             try:
-                resp = requests.post(_NVIDIA_URL, headers=headers, json=payload, timeout=60)
+                resp = requests.post(_CHAT_URL, headers=headers, json=payload, timeout=60)
                 if resp.status_code == 200:
                     teks = resp.json()["choices"][0]["message"]["content"].strip()
+                    if "</think>" in teks:
+                        teks = teks.split("</think>")[-1].strip()
                     if teks.startswith("```"):
                         teks = teks.strip("`").replace("json\n", "", 1).strip()
                     start_idx = teks.find("{")

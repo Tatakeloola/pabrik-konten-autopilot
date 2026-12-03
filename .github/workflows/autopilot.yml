@@ -8,7 +8,6 @@ on:
         required: true
         default: "naskah"
   schedule:
-    # Semua waktu dalam UTC (WIB = UTC + 7)
     - cron: "0 18 * * *"    # 01:00 WIB - Gemini buat 5 naskah & caption
     - cron: "15 18 * * *"   # 01:15 WIB - Estafet 30 klip Flow + Auto .srt HF
     - cron: "0 23 * * *"    # 06:00 WIB - Laporan klip pagi ke Telegram
@@ -26,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -45,6 +45,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Simpan Cache Browser Camoufox
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/camoufox
+          key: camoufox-browser-v1
 
       - name: Instal Pustaka & Browser Camoufox
         run: |

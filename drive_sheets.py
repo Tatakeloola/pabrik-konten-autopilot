@@ -19,7 +19,13 @@ SCOPES = [
 ]
 
 
+_SERVICES = None
+
+
 def get_services():
+    global _SERVICES
+    if _SERVICES is not None:
+        return _SERVICES
     creds_info = dict(config.GOOGLE_CREDS_DICT)
     if "private_key" in creds_info:
         creds_info["private_key"] = creds_info["private_key"].replace("\\n", "\n")
@@ -33,13 +39,14 @@ def get_services():
 
     drive_service = build("drive", "v3", credentials=creds, cache_discovery=False)
     sheets_service = build("sheets", "v4", credentials=creds, cache_discovery=False)
-    return drive_service, sheets_service
+    _SERVICES = (drive_service, sheets_service)
+    return _SERVICES
 
 
 def get_subfolder_id(drive_service, folder_name, parent_id=None):
     parent = parent_id or config.DRIVE_FOLDER_ID
     query = f"name='{folder_name}' and '{parent}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false"
-    res = drive_service.files().list(q=query, fields="files(id, name)").execute()
+    res = drive_service.files().list(q=query, fields="files(id, name)").execute(num_retries=3)
     files = res.get("files", [])
     if files:
         return files[0]["id"]
@@ -48,7 +55,7 @@ def get_subfolder_id(drive_service, folder_name, parent_id=None):
         "mimeType": "application/vnd.google-apps.folder",
         "parents": [parent]
     }
-    folder = drive_service.files().create(body=meta, fields="id").execute()
+    folder = drive_service.files().create(body=meta, fields="id").execute(num_retries=3)
     return folder["id"]
 
 
@@ -56,7 +63,7 @@ def ambil_ide_harian(jumlah=5):
     _, sheets = get_services()
     res = sheets.spreadsheets().values().get(
         spreadsheetId=config.SHEET_ID, range="Antrean_Ide!A2:C500"
-    ).execute()
+    ).execute(num_retries=3)
     rows = res.get("values", [])
     ide_terpilih = []
 
@@ -78,7 +85,7 @@ def update_status_ide(row_num, status_baru, tanggal_str=""):
         range=f"Antrean_Ide!B{row_num}:C{row_num}",
         valueInputOption="RAW",
         body=body
-    ).execute()
+    ).execute(num_retries=3)
 
 
 def upload_file(local_path, folder_name, parent_id=None, custom_name=None):
@@ -87,13 +94,16 @@ def upload_file(local_path, folder_name, parent_id=None, custom_name=None):
     file_name = custom_name or os.path.basename(local_path)
 
     q = f"name='{file_name}' and '{target_folder_id}' in parents and trashed=false"
-    existing = drive.files().list(q=q, fields="files(id)").execute().get("files", [])
-    for f in existing:
-        drive.files().delete(fileId=f["id"]).execute()
+    existing = drive.files().list(q=q, fields="files(id)").execute(num_retries=3).get("files", [])
 
     meta = {"name": file_name, "parents": [target_folder_id]}
     media = MediaFileUpload(local_path, resumable=True)
-    uploaded = drive.files().create(body=meta, media_body=media, fields="id, webViewLink").execute()
+    uploaded = drive.files().create(body=meta, media_body=media, fields="id, webViewLink").execute(num_retries=3)
+
+    # Hapus versi lama SETELAH versi baru berhasil terunggah (cookies/state tidak hilang bila gagal di tengah)
+    for f in existing:
+        if f["id"] != uploaded["id"]:
+            drive.files().delete(fileId=f["id"]).execute(num_retries=3)
     return uploaded
 
 
@@ -101,7 +111,7 @@ def download_file_by_name(file_name, folder_name, dest_path, parent_id=None):
     drive, _ = get_services()
     target_folder_id = get_subfolder_id(drive, folder_name, parent_id)
     q = f"name='{file_name}' and '{target_folder_id}' in parents and trashed=false"
-    files = drive.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+    files = drive.files().list(q=q, fields="files(id, name)").execute(num_retries=3).get("files", [])
     if not files:
         return False
 
@@ -119,7 +129,7 @@ def pilih_referensi_acak(dest_dir):
     drive, _ = get_services()
     ref_folder_id = get_subfolder_id(drive, "koleksi_referensi")
     q = f"'{ref_folder_id}' in parents and trashed=false"
-    files = drive.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+    files = drive.files().list(q=q, fields="files(id, name)").execute(num_retries=3).get("files", [])
     if not files:
         return None
     terpilih = random.choice(files)
@@ -133,7 +143,7 @@ def pilih_outfit_acak(dest_path, sudah_dipakai=None):
     aset_id = get_subfolder_id(drive, "aset_tetap")
     outfit_folder_id = get_subfolder_id(drive, "koleksi_outfit", parent_id=aset_id)
     q = f"'{outfit_folder_id}' in parents and trashed=false"
-    files = drive.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+    files = drive.files().list(q=q, fields="files(id, name)").execute(num_retries=3).get("files", [])
     if not files:
         return None
 
@@ -158,3 +168,14 @@ def baca_state():
         with open(tmp_path, "r", encoding="utf-8") as f:
             return json.load(f)
     return {}
+
+
+def update_state(mutator):
+    """Baca state TERBARU dari Drive, ubah lewat mutator(state), simpan kembali.
+    Dipakai agar run panjang (mis. tahap flow) tidak menimpa perubahan run lain."""
+    state = baca_state()
+    if not state:
+        return {}
+    mutator(state)
+    simpan_state(state)
+    return state

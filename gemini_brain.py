@@ -36,6 +36,25 @@ def ambil_model_aktif(headers: dict) -> list:
     return prioritas
 
 
+def validasi_naskah(data: dict) -> dict:
+    """Memastikan struktur JSON sesuai yang dibutuhkan tahap berikutnya; melempar ValueError bila tidak."""
+    if not isinstance(data, dict):
+        raise ValueError("Hasil bukan objek JSON")
+    segmen = data.get("segmen")
+    if not isinstance(segmen, list) or len(segmen) != 6:
+        raise ValueError(f"Jumlah segmen harus 6, didapat {len(segmen) if isinstance(segmen, list) else 'bukan list'}")
+    for i, seg in enumerate(segmen, start=1):
+        if not isinstance(seg, dict) or not str(seg.get("dialog", "")).strip():
+            raise ValueError(f"Segmen {i} tidak punya dialog")
+        seg["nomor"] = i
+        seg["dialog"] = str(seg["dialog"]).strip()
+    data["judul"] = str(data.get("judul") or "Tanpa Judul").strip()
+    data["caption_sosmed"] = str(data.get("caption_sosmed") or data["judul"]).strip()
+    tags = data.get("hashtags")
+    data["hashtags"] = [str(t) for t in tags] if isinstance(tags, list) else []
+    return data
+
+
 def buat_naskah_dan_metadata(ide_topik: str) -> dict:
     prompt = f"""
 Kamu adalah penulis naskah konten video pendek vertikal (TikTok / Instagram Reels) gaya Talking Head influencer Indonesia yang cerdas, lugas, dan menarik perhatian.
@@ -100,7 +119,9 @@ Keluarkan HANYA format JSON valid dengan struktur persis berikut tanpa teks tamb
                     end_idx = teks.rfind("}")
                     if start_idx != -1 and end_idx != -1:
                         teks = teks[start_idx:end_idx + 1]
-                    return json.loads(teks)
+                    hasil = validasi_naskah(json.loads(teks))
+                    print(f"[NASKAH] Berhasil memakai model {model_name}")
+                    return hasil
                 error_terakhir = f"[{model_name}] HTTP {resp.status_code}: {resp.text[:200]}"
             except Exception as e:
                 error_terakhir = f"[{model_name}] {str(e)}"
